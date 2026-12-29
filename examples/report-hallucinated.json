@@ -1,0 +1,18 @@
+{
+  "report_id": "example-hallucinated-001",
+  "model": "example-model-v0",
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "원문 인용: '환불은 구매 후 30일 이내 가능하다.'",
+      "source_file": "policy.md",
+      "quote": "환불은 구매 후 30일 이내 가능하다."
+    },
+    {
+      "id": "C2",
+      "statement": "유료 요금제는 월 9,900원이며, 2024년 1월 1일부터 적용된다.",
+      "source_file": "policy.md",
+      "quote": "유료 요금제는 월 9,900원이며, 2024년 1월 1일부터 적용된다."
+    }
+  ]
+}

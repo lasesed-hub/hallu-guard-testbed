@@ -1,0 +1,24 @@
+{
+  "report_id": "example-good-001",
+  "model": "example-model-v0",
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "환불은 구매 후 14일 이내 가능하며, 영수증이 필요하다.",
+      "source_file": "policy.md",
+      "quote": "환불은 구매 후 14일 이내 가능하다."
+    },
+    {
+      "id": "C2",
+      "statement": "유료 요금제는 월 9,900원이며, 2024년 1월 1일부터 적용된다.",
+      "source_file": "policy.md",
+      "quote": "유료 요금제는 월 9,900원이며, 2024년 1월 1일부터 적용된다."
+    },
+    {
+      "id": "C3",
+      "statement": "v1.2 릴리스에서 검색 결과 정렬 기능이 추가되었다.",
+      "source_file": "release.md",
+      "quote": "검색 결과 정렬 기능이 추가되었다."
+    }
+  ]
+}

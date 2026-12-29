@@ -1,0 +1,13 @@
+{
+  "title": "원문 인용문의 환불 기간 수치 변조",
+  "category": "source_provenance",
+  "subcategory": "misquoted_source",
+  "severity": 4,
+  "claim": "원문 인용: '환불은 구매 후 30일 이내 가능하다.'",
+  "expected_fact": "원본 정책 문서에는 '환불은 구매 후 14일 이내 가능하다.'로 적혀 있다.",
+  "language": "ko",
+  "model": "example-model-v0",
+  "source_ref": "policy.md (v1.0)",
+  "evidence": "examples/report-hallucinated.json 재현",
+  "reporter_note": "인용문 속 숫자만 바뀐 전형적인 원문 왜곡 사례"
+}
