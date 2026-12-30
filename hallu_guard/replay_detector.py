@@ -169,7 +169,7 @@ class ReplayDetector:
         ]
 
         exact_count = 0
-        near_count = 0
+        near_matches = 0
         max_similarity = 0.0
         burst_count = 0
         burst_start = ts - self.burst_window_seconds
@@ -182,9 +182,15 @@ class ReplayDetector:
                 if similarity > max_similarity:
                     max_similarity = similarity
                 if similarity >= self.near_similarity:
-                    near_count += 1
+                    near_matches += 1
             if float(entry.get("ts", 0.0)) >= burst_start:
                 burst_count += 1
+
+        # The probe is itself one member of a near-duplicate cluster, so count
+        # it together with the matching entries (not duplicate exact replays,
+        # which are reported separately as exact_replay). Three near-identical
+        # submissions therefore flag on the third one, as documented.
+        near_count = near_matches + 1 if near_matches > 0 else 0
 
         flags: List[Dict[str, Any]] = []
         if exact_count >= self.exact_threshold:

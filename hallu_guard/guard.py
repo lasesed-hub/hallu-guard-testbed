@@ -85,6 +85,21 @@ def run_guard_cycle(
             {"kind": kind, "iso": event["iso"], "detail": detail}
         )
 
+    def _tamper_detail(diff: verifier.TreeDiff) -> Dict[str, Any]:
+        return {
+            "changes": [
+                {
+                    "path": c.path,
+                    "status": c.status,
+                    "reference_sha256": c.reference_sha256,
+                    "candidate_sha256": c.candidate_sha256,
+                    "added": c.added,
+                    "removed": c.removed,
+                }
+                for c in diff.changes
+            ]
+        }
+
     # 1) Immutable baseline integrity (hash vs pinned manifest digest)
     imm = baseline.verify_immutable(ws)
     cycle["immutable"] = {
@@ -96,31 +111,27 @@ def run_guard_cycle(
     if not imm["ok"]:
         _anomaly("immutable_tamper", {"issues": imm["issues"]})
 
-    # 2) Working tree (or candidate dir) vs last-good trusted snapshot
+    # 2) Working tree (and candidate dir, when given) vs last-good trusted snapshot
+    candidate_path: Optional[Path] = None
     if candidate_dir is not None:
-        diff = verifier.compare_trees(Path(candidate_dir), ws / baseline.LAST_GOOD_REL)
-        diff_label = "candidate_tamper"
+        candidate_path = Path(candidate_dir)
+        if not candidate_path.is_dir():
+            raise baseline.GuardError(f"candidate directory not found: {candidate_path}")
+        diff = verifier.compare_trees(candidate_path, ws / baseline.LAST_GOOD_REL)
+        cycle["diff"] = diff.to_dict()
+        if not diff.is_clean:
+            _anomaly("candidate_tamper", _tamper_detail(diff))
+        # A candidate cycle must not hide tampering in working/: check working
+        # against last-good too instead of trusting the candidate as a proxy.
+        working_diff = baseline.compare_working_to_last_good(ws)
+        cycle["working_diff"] = working_diff.to_dict()
+        if not working_diff.is_clean:
+            _anomaly("working_tamper", _tamper_detail(working_diff))
     else:
         diff = baseline.compare_working_to_last_good(ws)
-        diff_label = "working_tamper"
-    cycle["diff"] = diff.to_dict()
-    if not diff.is_clean:
-        _anomaly(
-            diff_label,
-            {
-                "changes": [
-                    {
-                        "path": c.path,
-                        "status": c.status,
-                        "reference_sha256": c.reference_sha256,
-                        "candidate_sha256": c.candidate_sha256,
-                        "added": c.added,
-                        "removed": c.removed,
-                    }
-                    for c in diff.changes
-                ]
-            },
-        )
+        cycle["diff"] = diff.to_dict()
+        if not diff.is_clean:
+            _anomaly("working_tamper", _tamper_detail(diff))
 
     # 3) AI report verification with independent-verifier quorum
     report_data: Optional[Dict[str, Any]] = None
@@ -182,8 +193,10 @@ def run_guard_cycle(
         )
         cycle["rollback_triggered"] = True
     elif not state.get("frozen") and not cycle["anomalies_recorded"]:
-        # clean cycle: refresh the last-good snapshot from working
-        baseline.snapshot_last_good(ws, now=ts)
+        # clean cycle: refresh the last-good snapshot from the verified source
+        # only. In candidate mode that is the candidate directory, never the
+        # working tree (which has just been verified as unchanged anyway).
+        baseline.snapshot_last_good(ws, now=ts, source_dir=candidate_path)
 
     state = baseline.load_state(ws)
     cycle["frozen"] = bool(state.get("frozen"))

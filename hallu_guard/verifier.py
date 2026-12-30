@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,21 +104,37 @@ def list_tree_files(root: Path) -> Dict[str, Path]:
     """List regular files under ``root`` keyed by POSIX relative path.
 
     The root ``manifest.json`` and VCS/cache directories are skipped.
+    Symbolic links (to files or directories) and anything whose resolved path
+    escapes ``root`` are never listed, so comparisons and copies cannot follow
+    a link to content outside the tree.
     """
     root = Path(root)
     files: Dict[str, Path] = {}
-    if not root.exists():
+    if not root.is_dir():
         return files
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(root)
-        parts = rel.parts
-        if any(part in IGNORED_DIR_NAMES for part in parts[:-1]):
-            continue
-        if len(parts) == 1 and parts[0] == MANIFEST_NAME:
-            continue
-        files[rel.as_posix()] = path
+    root_resolved = root.resolve()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in IGNORED_DIR_NAMES and not (current / d).is_symlink()
+        )
+        for name in sorted(filenames):
+            path = current / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                path.resolve().relative_to(root_resolved)
+            except ValueError:
+                continue
+            rel = path.relative_to(root)
+            parts = rel.parts
+            if any(part in IGNORED_DIR_NAMES for part in parts[:-1]):
+                continue
+            if len(parts) == 1 and parts[0] == MANIFEST_NAME:
+                continue
+            files[rel.as_posix()] = path
     return files
 
 

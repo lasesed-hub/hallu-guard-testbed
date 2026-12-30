@@ -44,6 +44,7 @@ APPROVED_REL = Path("patches") / "approved"
 STATE_DIR_REL = Path("state")
 STATE_REL = STATE_DIR_REL / "guard_state.json"
 LEDGER_REL = STATE_DIR_REL / "replay_ledger.jsonl"
+MANAGED_DIRS = ("baseline", "backups", "working", "patches", "state")
 MANIFEST_NAME = "manifest.json"
 PATCH_META_NAME = "patch.json"
 PATCH_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -121,12 +122,43 @@ def _clear_dir(path: Path) -> None:
                 child.unlink()
 
 
+def _remove_managed_dirs(ws: Path) -> None:
+    """Delete only the sub-directories hallu-guard owns.
+
+    Unrelated files and folders that happen to live next to the workspace
+    (for example when ``--workspace .`` is used inside a project) are left
+    untouched by ``init --force``.
+    """
+    for name in MANAGED_DIRS:
+        target = ws / name
+        if target.is_symlink():
+            target.unlink()
+            continue
+        if target.is_dir():
+            _make_writable_tree(target)
+            shutil.rmtree(target)
+        elif target.exists():
+            target.unlink()
+
+
 def _copy_tree_files(src_root: Path, dst_root: Path) -> None:
-    """Copy all regular files (excluding root manifest.json) from src to dst."""
+    """Copy all regular files (excluding root manifest.json) from src to dst.
+
+    Symbolic links are refused here as well, independent of
+    ``verifier.list_tree_files``, so no link target outside the tree is copied.
+    """
     dst_root = Path(dst_root)
     dst_root.mkdir(parents=True, exist_ok=True)
+    dst_resolved = dst_root.resolve()
     for rel, src_path in verifier.list_tree_files(src_root).items():
+        if src_path.is_symlink():
+            continue
         target = dst_root / rel
+        target_resolved = target.resolve()
+        try:
+            target_resolved.relative_to(dst_resolved)
+        except ValueError:
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src_path, target)
 
@@ -212,11 +244,12 @@ def init_workspace(
     if not verifier.list_tree_files(src):
         raise GuardError(f"source directory contains no files: {src}")
 
-    if (ws / IMMUTABLE_REL).exists():
+    initialized = (ws / IMMUTABLE_REL).exists() or (ws / STATE_REL).is_file()
+    if initialized:
         if not force:
             raise GuardError(f"workspace already initialized: {ws} (use force=True to reset)")
-        _make_writable_tree(ws)
-        shutil.rmtree(ws)
+        # Only reset the folders this tool manages; never delete the whole root.
+        _remove_managed_dirs(ws)
 
     ts = now_ts(now)
     for rel_dir in (IMMUTABLE_REL, LAST_GOOD_REL, WORKING_REL, PENDING_REL, APPROVED_REL, STATE_DIR_REL):

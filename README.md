@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](#-기술-스택)
 [![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#-기술-스택)
-[![Tests: 110 passing](https://img.shields.io/badge/tests-110%20passing-success.svg)](#-테스트)
+[![Tests: 117 passing](https://img.shields.io/badge/tests-117%20passing-success.svg)](#-테스트)
 [![Human approved rollback](https://img.shields.io/badge/rollback-human%20approved-orange.svg)](#-불변-초기-베이스라인--자동-롤백--인간-승인-동결)
 
 ---
@@ -74,7 +74,7 @@
 | `hallu_guard/taxonomy.py` | 분류 체계·사례 JSON 로더/검증기 |
 | `schemas/hallucination-taxonomy.json` | 할루시네이션 표준 분류 체계(JSON) |
 | `.github/ISSUE_TEMPLATE/hallucination-case.md` | 새 사례 제보·분류 확장용 이슈 템플릿 |
-| `tests/test_hallu_guard.py` | `unittest` 테스트 110개 |
+| `tests/test_hallu_guard.py` | `unittest` 테스트 117개 |
 | `examples/` | 데모 코퍼스(`corpus/`), 정상/환각 보고서, 사례 JSON |
 
 ### 🔧 기술 스택
@@ -91,7 +91,7 @@
 git clone https://github.com/lasesed-hub/hallu-guard-testbed.git
 cd hallu-guard-testbed
 
-# 1) 테스트 전체 실행 (110개)
+# 1) 테스트 전체 실행 (117개)
 python3 -m unittest
 
 # 2) 데모 코퍼스로 워크스페이스 초기화
@@ -117,7 +117,7 @@ python3 hallu_guard.py status --workspace .hallu-guard/demo
 
 | 명령 | 설명 | 종료 코드 |
 | --- | --- | --- |
-| `init --workspace W --source S [--force]` | `S`를 불변 베이스라인(읽기 전용)·last-good·working으로 초기화 | 0 |
+| `init --workspace W --source S [--force]` | `S`를 불변 베이스라인(읽기 전용)·last-good·working으로 초기화. `--force`는 관리 하위 폴더(`baseline/` `backups/` `working/` `patches/` `state/`)만 비우고 그 밖의 사용자 파일은 건드리지 않음 | 0 |
 | `status --workspace W [--json]` | 동결 여부·무결성·diff·대기 패치·이상 건수 요약 | 0 |
 | `diff --workspace W [--candidate D] [--against baseline\|last-good]` | SHA-256 + 라인 diff 대조 | 0 동일 / 2 차이 |
 | `verify-report --workspace W --report F [--quorum 2] [--record]` | 보고서의 모든 주장을 검증기 합의로 판정 | 0 / `SUSPECTED`면 2 |
@@ -234,7 +234,7 @@ python3 hallu_guard.py taxonomy-validate --case examples/case-example.json
 | 플래그 | 기본 조건 |
 | --- | --- |
 | `exact_replay` | 같은 정규화 텍스트 SHA-256이 윈도 안에서 **3회 이상** 반복 |
-| `near_duplicate_flood` | 다른 해시지만 shingle sketch Jaccard 유사도 ≥ 0.85인 입력이 **3회 이상** |
+| `near_duplicate_flood` | 다른 해시지만 shingle sketch Jaccard 유사도 ≥ 0.85인 입력이 **3회 이상**(현재 입력 포함, 세 번째 입력에서 발동) |
 | `rapid_burst` | **60초 안에 5건 이상** 입력이 몰림 |
 
 ### 프라이버시 설계
@@ -279,7 +279,8 @@ python3 hallu_guard.py replay-check --workspace .hallu-guard/demo \
    - 대기 패치 무결성(파일 해시 + `patch_digest`)을 재검증한 뒤 적용하고,
    - 승인자·승인 시각·메모를 `patches/approved/<id>/patch.json`과 상태에 남기고,
    - 동결을 해제합니다. `--id` 없이 실행하면 패치 없이 동결만 해제합니다.
-6. **정상 사이클**: 이상이 없는 가드 사이클은 `working/`을 `backups/last-good/`에 최신 정상 스냅샷으로 반영합니다. (동결 중에는 스냅샷 갱신이 잠깁니다.)
+6. **정상 사이클**: 이상이 없는 가드 사이클은 검증된 원본을 `backups/last-good/`에 최신 정상 스냅샷으로 반영합니다. (`--candidate D` 사이클에서는 후보 디렉터리 D만 원본으로 쓰고 `working/`은 절대 복사하지 않으며, `working/`↔last-good 변조도 함께 검사합니다. 동결 중에는 스냅샷 갱신이 잠깁니다.)
+7. **symlink 미추적**: 파일 트리 비교·복사(`list_tree_files`, `propose-patch`, `init --source`)는 심볼릭 링크(파일·디렉터리)와 트리 루트 밖으로 풀리는 경로를 건너뜁니다. 링크 대상을 따라가 루트 밖 파일 내용이 diff·패치에 섞이지 않습니다.
 
 ### 롤백 → 동결 → 승인 흐름 예시
 
@@ -316,12 +317,12 @@ python3 hallu_guard.py approve-patch --workspace .hallu-guard/demo \
 ## 🧪 테스트
 
 ```bash
-python3 -m unittest          # 110 tests, ALL PASS
+python3 -m unittest          # 117 tests, ALL PASS
 # 상세 출력
 python3 -m unittest discover -s tests -v
 ```
 
-테스트 범위: 분류 체계 로드·검증·사례 검증(13), 해시/diff/트리 비교 기본기(10), 검증기 4종·경로 탈출·quorum 집계(30), 리플레이 탐지·원장 프라이버시·burst(15), 불변 베이스라인·변조 탐지·패치·롤백·동결·승인(23), 가드 사이클 통합(11), CLI 종단간(8) — 합계 110.
+테스트 범위: 분류 체계 로드·검증·사례 검증(13), 해시/diff/트리 비교 기본기(10), 검증기 4종·경로 탈출·quorum 집계(30), 리플레이 탐지·원장 프라이버시·burst(15), 불변 베이스라인·변조 탐지·패치·롤백·동결·승인(23), 가드 사이클 통합(11), CLI 종단간(8), 감사 회귀 7(candidate 세탁·init --force 보존·symlink 미추적·근접 중복 3회) — 합계 117.
 
 ---
 
@@ -348,7 +349,7 @@ hallu-guard-testbed/
 │   └── case-example.json                      # 분류 사례 JSON 예시
 ├── tests/
 │   ├── __init__.py
-│   └── test_hallu_guard.py                    # unittest 110개
+│   └── test_hallu_guard.py                    # unittest 117개
 ├── hallu_guard.py                             # CLI
 ├── LICENSE                                    # MIT
 ├── .gitignore

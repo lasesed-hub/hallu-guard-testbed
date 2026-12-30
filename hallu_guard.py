@@ -114,6 +114,8 @@ def cmd_diff(args: argparse.Namespace) -> int:
     ws = Path(args.workspace)
     baseline.load_state(ws)
     candidate = Path(args.candidate) if args.candidate else None
+    if candidate is not None and not candidate.is_dir():
+        raise baseline.GuardError(f"candidate directory not found: {candidate}")
     if args.against == "last-good":
         candidate_dir = candidate if candidate is not None else ws / baseline.WORKING_REL
         diff = verifier.compare_trees(candidate_dir, ws / baseline.LAST_GOOD_REL)

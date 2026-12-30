@@ -1196,5 +1196,166 @@ class TestCLI(TmpCase):
         self.assertIn("error:", result.stderr)
 
 
+# ---------------------------------------------------------------------------
+# Audit regressions (1-A .. 1-E)
+# ---------------------------------------------------------------------------
+
+class TestAuditRegressions(TmpCase):
+    def tamper_working(self, ws: Path, text: str = "\n(TAMPERED)\n") -> None:
+        path = ws / baseline.WORKING_REL / "policy.md"
+        path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+    def test_candidate_cycle_does_not_launder_tampered_working(self):
+        # 1-A: a clean --candidate cycle must not copy tampered working/ into
+        # backups/last-good, and must still flag the working tamper.
+        ws = self.make_workspace(now=1000)
+        self.tamper_working(ws)
+        clean_candidate = self.tmp / "clean-cand"
+        shutil.copytree(ws / baseline.LAST_GOOD_REL, clean_candidate)
+
+        cycle = guard.run_guard_cycle(ws, candidate_dir=clean_candidate, now=1010)
+        kinds = [a["kind"] for a in cycle["anomalies_recorded"]]
+        self.assertEqual(kinds, ["working_tamper"])
+        self.assertEqual(cycle["status"], "WARN")
+        self.assertFalse(cycle["frozen"])
+
+        last_good_text = (ws / baseline.LAST_GOOD_REL / "policy.md").read_text(encoding="utf-8")
+        self.assertNotIn("TAMPERED", last_good_text)
+        self.assertFalse(baseline.compare_working_to_last_good(ws).is_clean)
+
+        # The next normal cycle still sees the tamper and triggers rollback.
+        nxt = guard.run_guard_cycle(ws, now=1020)
+        self.assertEqual([a["kind"] for a in nxt["anomalies_recorded"]], ["working_tamper"])
+        self.assertTrue(nxt["rollback_triggered"])
+        self.assertEqual(nxt["status"], "ROLLED_BACK_FROZEN")
+
+    def test_clean_candidate_cycle_snapshots_from_candidate(self):
+        ws = self.make_workspace(now=1000)
+        candidate = self.tmp / "cand"
+        shutil.copytree(ws / baseline.WORKING_REL, candidate)
+        cycle = guard.run_guard_cycle(ws, candidate_dir=candidate, now=1010)
+        self.assertEqual(cycle["status"], "CLEAN")
+        self.assertEqual(cycle["anomalies_recorded"], [])
+        self.assertTrue(baseline.compare_working_to_last_good(ws).is_clean)
+
+    def test_candidate_missing_path_raises(self):
+        # 1-E: a typo'd candidate path must be an error, not an "all removed" diff.
+        ws = self.make_workspace(now=1000)
+        with self.assertRaises(baseline.GuardError):
+            guard.run_guard_cycle(ws, candidate_dir=self.tmp / "no-such-cand", now=1010)
+        proc = subprocess.run(
+            [sys.executable, str(CLI), "diff", "--workspace", str(ws),
+             "--candidate", str(self.tmp / "no-such-cand")],
+            capture_output=True, text=True, cwd=str(ROOT),
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("candidate directory not found", proc.stderr)
+        # And no anomaly was recorded by the failed guard call.
+        self.assertEqual(baseline.count_anomalies_in_window(ws, now=1010), 0)
+
+    def test_init_force_keeps_unrelated_user_files(self):
+        # 1-B: init --force resets only managed sub-directories.
+        ws = self.tmp / "project-workspace"
+        ws.mkdir()
+        user_file = ws / "IMPORTANT_USER_DATA.txt"
+        user_file.write_text("do not delete me\n", encoding="utf-8")
+        user_dir = ws / "src"
+        user_dir.mkdir()
+        (user_dir / "app.py").write_text("print('hi')\n", encoding="utf-8")
+
+        baseline.init_workspace(ws, self.make_source(), now=1000)
+        self.tamper_working(ws)
+        baseline.rollback(ws, reason="test", now=1010)
+        self.assertTrue(baseline.load_state(ws)["frozen"])
+
+        summary = baseline.init_workspace(ws, self.make_source(), now=2000, force=True)
+        self.assertTrue(summary["immutable_ok"])
+        self.assertEqual(summary["rollback_count"], 0)
+        self.assertFalse(summary["frozen"])
+        self.assertEqual(user_file.read_text(encoding="utf-8"), "do not delete me\n")
+        self.assertEqual((user_dir / "app.py").read_text(encoding="utf-8"), "print('hi')\n")
+        self.assertTrue(baseline.compare_working_to_last_good(ws).is_clean)
+        self.assertTrue(baseline.compare_to_baseline(ws).is_clean)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink not supported")
+    def test_symlinks_are_never_followed(self):
+        # 1-C: tree listing, diff and patch copies must not follow symlinks.
+        secret = self.tmp / "outside_secret.txt"
+        secret.write_text("TOPSECRET-OUTSIDE-CONTENT\n", encoding="utf-8")
+
+        tree = self.tmp / "tree"
+        tree.mkdir()
+        (tree / "real.md").write_text("real\n", encoding="utf-8")
+        (tree / "link_file.md").symlink_to(secret)
+        outside_dir = self.tmp / "outside_dir"
+        outside_dir.mkdir()
+        (outside_dir / "other.md").write_text("TOPSECRET-DIR\n", encoding="utf-8")
+        (tree / "link_dir").symlink_to(outside_dir, target_is_directory=True)
+        listed = verifier.list_tree_files(tree)
+        self.assertEqual(sorted(listed), ["real.md"])
+
+        ws = self.make_workspace(now=1000)
+        working_policy = ws / baseline.WORKING_REL / "policy.md"
+        working_policy.unlink()
+        working_policy.symlink_to(secret)
+        diff = baseline.compare_working_to_last_good(ws)
+        self.assertEqual([c.path for c in diff.changes], ["policy.md"])
+        self.assertEqual(diff.changes[0].status, "removed")
+        self.assertNotIn("TOPSECRET", json.dumps(diff.to_dict(), ensure_ascii=False))
+
+        candidate = self.tmp / "cand-symlink"
+        shutil.copytree(ws / baseline.LAST_GOOD_REL, candidate)
+        (candidate / "faq.md").write_text("changed faq\n", encoding="utf-8")
+        (candidate / "leak.txt").symlink_to(secret)
+        meta = baseline.propose_patch(ws, candidate, "p-sym", now=1100)
+        self.assertNotIn("leak.txt", meta["files"])
+        staged = ws / baseline.PENDING_REL / "p-sym" / "files"
+        self.assertFalse((staged / "leak.txt").exists())
+        for path in staged.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(
+                    "TOPSECRET", path.read_text(encoding="utf-8", errors="replace")
+                )
+
+    def test_init_source_with_symlink_is_skipped(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlink not supported")
+        secret = self.tmp / "outside_secret.txt"
+        secret.write_text("TOPSECRET-OUTSIDE-CONTENT\n", encoding="utf-8")
+        src = self.make_source()
+        (src / "leak.txt").symlink_to(secret)
+        ws = self.tmp / "ws-sym-src"
+        baseline.init_workspace(ws, src, now=1000)
+        for rel_dir in (baseline.IMMUTABLE_REL, baseline.LAST_GOOD_REL, baseline.WORKING_REL):
+            self.assertFalse((ws / rel_dir / "leak.txt").exists())
+            self.assertTrue((ws / rel_dir / "policy.md").is_file())
+
+    def test_near_duplicate_flood_flags_on_third_input(self):
+        # 1-D: documentation says 3 near-identical inputs (including the current
+        # one) trigger the flag; the third submission must already flag.
+        det = ReplayDetector(
+            ledger_path=self.tmp / "ledger.jsonl",
+            window_seconds=3600,
+            near_threshold=3,
+            near_similarity=0.75,
+            burst_threshold=100,
+        )
+        base = "the quick brown fox jumps over the lazy dog near the river bank today"
+        variants = [
+            base,
+            base.replace("today", "tonight"),
+            base.replace("today", "tomorrow"),
+        ]
+        r1 = det.observe(variants[0], now=1000)
+        r2 = det.observe(variants[1], now=1001)
+        r3 = det.observe(variants[2], now=1002)
+        self.assertFalse(r1["flagged"])
+        self.assertFalse(r2["flagged"])
+        self.assertEqual(r2["near_count"], 2)
+        self.assertTrue(r3["flagged"])
+        self.assertEqual(r3["near_count"], 3)
+        self.assertIn("near_duplicate_flood", [f["type"] for f in r3["flags"]])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
