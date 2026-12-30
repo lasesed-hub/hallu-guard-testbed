@@ -2,11 +2,25 @@
 
 **격리된 테스트베드에서 변조·할루시네이션·반복 입력(포이즈닝)을 조기에 탐지하고, 불변 초기 베이스라인으로 안전하게 롤백·동결하는 무의존성 Python 3 방어 레이어**
 
+*Zero-dependency Python 3 testbed defense layer that detects tampering, hallucinations and replay poisoning early — then rolls back and freezes to an immutable baseline.*
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](#-기술-스택)
 [![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#-기술-스택)
 [![Tests: 117 passing](https://img.shields.io/badge/tests-117%20passing-success.svg)](#-테스트)
 [![Human approved rollback](https://img.shields.io/badge/rollback-human%20approved-orange.svg)](#-불변-초기-베이스라인--자동-롤백--인간-승인-동결)
+
+**핵심 3줄 · Key features**
+- 할루시네이션 표준 분류 스키마(7대분류 · 27하위 · 8예시) + GitHub 이슈 제보 템플릿
+- SHA-256/라인 diff 원본 대조 + 독립 검증기 4개 교차검증 — 합의(quorum) 2개일 때만 `SUSPECTED`
+- 반복 입력(리플레이) 탐지 → 불변 베이스라인 자동 롤백·패치 동결 → 사람 `approve-patch` 승인 후 적용
+
+**복붙 퀵스타트 · Quick start (30초)**
+```bash
+git clone https://github.com/lasesed-hub/hallu-guard-testbed.git && cd hallu-guard-testbed
+python3 hallu_guard.py init --workspace .hallu-guard/demo --source examples/corpus
+python3 hallu_guard.py verify-report --workspace .hallu-guard/demo --report examples/report-good.json
+```
 
 ---
 
@@ -370,3 +384,24 @@ hallu-guard-testbed/
 ## 📜 라이선스
 
 [MIT](LICENSE) © 2026 hallu-guard-testbed contributors
+
+
+---
+
+## 🧰 More tools from @lasesed-hub
+
+무의존성(MIT) AI 생산성 툴 시리즈입니다. 하나가 도움이 됐다면 다른 툴도 둘러보고 ⭐를 눌러 주세요 — 해외 사용자를 위해 모든 README는 영문 + 한국어입니다.
+
+| Repo | What it does |
+|---|---|
+| [benefit-radar-kr](https://github.com/lasesed-hub/benefit-radar-kr) | Korean birthday perks, welfare programs & free contest deadlines in one PWA — [live demo](https://lasesed-hub.github.io/benefit-radar-kr/) |
+| [multi-ai-hub](https://github.com/lasesed-hub/multi-ai-hub) | Quota, task log & prompt handoff hub for ChatGPT / Claude / Gemini / Ollama (CLI + local dashboard) |
+| [handoff-at-14](https://github.com/lasesed-hub/handoff-at-14) | Writes a ready-to-paste `HANDOFF.md` when your AI budget hits 14% (Claude Code skill + CLI) |
+| [ai-quota-queue](https://github.com/lasesed-hub/ai-quota-queue) | Auto-pause → sequential queue scheduler that stops parallel AI calls from burning quota |
+| [thermal-governor-ai](https://github.com/lasesed-hub/thermal-governor-ai) | CPU/GPU thermal guardian: warn → throttle → pause → auto-resume (dry-run by default) |
+| [ps-agent-runner](https://github.com/lasesed-hub/ps-agent-runner) | Guarded PowerShell batch runner for isolated environments (dry-run by default) |
+| [human-ai-desk](https://github.com/lasesed-hub/human-ai-desk) | Emergency input-lock killswitch + human desk ↔ AI workspace separation launcher & HUD |
+| [hallu-guard-testbed](https://github.com/lasesed-hub/hallu-guard-testbed) **(this repo)** | Hallucination taxonomy, zero-trust claim verifier, replay detection, rollback & freeze |
+| [path-anchor-a](https://github.com/lasesed-hub/path-anchor-a) | Freezes project paths into `WORKSPACE_MAP.md` once so AI sessions stop hunting folders |
+
+If one of these saves you time, a ⭐ on the repo helps others find it.
